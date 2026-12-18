@@ -32,6 +32,32 @@ def prescription_png(lines: list[str]) -> io.BytesIO:
     return buf
 
 
+def table_prescription_png(names: list[str]) -> io.BytesIO:
+    """A prescription with the medicines in a ruled table, like many printed ones."""
+    row_h, top = 70, 60
+    img = Image.new("RGB", (1000, top + row_h * (len(names) + 1) + 40), "white")
+    d = ImageDraw.Draw(img)
+    font = ImageFont.load_default(size=30)
+    cols = [30, 130, 560, 760, 970]
+    rows = [("SL", "Medicine", "Strength", "Instruction")] + [
+        (f"{i + 1:02d}", n, "500 mg", "1-0-1") for i, n in enumerate(names)
+    ]
+    for r, cells in enumerate(rows):
+        y = top + r * row_h
+        for c, text in enumerate(cells):
+            d.text((cols[c] + 12, y + 18), text, fill="black", font=font)
+    for r in range(len(rows) + 1):  # horizontal rules
+        y = top + r * row_h
+        d.line([(cols[0], y), (cols[-1], y)], fill="black", width=3)
+    for x in cols:  # vertical rules
+        d.line([(x, top), (x, top + row_h * len(rows))], fill="black", width=3)
+    buf = io.BytesIO()
+    img.save(buf, "PNG")
+    buf.seek(0)
+    buf.name = "table.png"
+    return buf
+
+
 class MatchingTests(unittest.TestCase):
     def setUp(self):
         self.cat = Catalog(ROWS)
@@ -160,3 +186,14 @@ class ApiTests(APITestCase):
         self.assertEqual(brands, ["Napa", "Rabeloc"])
         stats = self.admin().get("/api/admin/stats")
         self.assertEqual(stats.data["scans_total"], 2)
+
+    @unittest.skipUnless(shutil.which("tesseract"), "tesseract not installed")
+    def test_medicines_in_a_ruled_table_are_all_read(self):
+        """Regression: table borders used to make Tesseract skip whole rows."""
+        names = ["Napa", "Amodis", "Ciprocin", "Fexo", "Losectil", "Maxpro", "Monas"]
+        for n in names:
+            Medicine.objects.create(brand=n, generic=n + "x", company="Example", strength="500 mg")
+        r = self.anon.post("/api/scan", {"image": table_prescription_png(names)}, format="multipart")
+        self.assertEqual(r.status_code, 200, r.content)
+        found = sorted(m["medicine"]["brand"] for m in r.data["matches"])
+        self.assertEqual(found, sorted(names))
