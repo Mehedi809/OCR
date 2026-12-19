@@ -1,11 +1,13 @@
 import io
+import json
 import shutil
 import unittest
 from unittest import mock
 
 from django.contrib.auth import get_user_model
+from django.conf import settings
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.test import override_settings
+from django.test import SimpleTestCase, override_settings
 from openpyxl import Workbook
 from PIL import Image, ImageDraw, ImageFont
 from rest_framework.test import APIClient, APITestCase
@@ -283,3 +285,58 @@ class LLMEngineTests(APITestCase):
             self.assertEqual(self.scan("llm").status_code, 429)
         with mock.patch.object(llm, "_post", return_value=_llm_reply("no json here")):
             self.assertEqual(self.scan("llm").status_code, 502)
+
+
+@override_settings(LLM_API_KEY="test-key", LLM_RETRIES=2, LLM_FALLBACK_MODEL="")
+class LLMRetryTests(SimpleTestCase):
+    """The provider's HTTP layer is mocked: urlopen raises 503 a few times, then answers."""
+
+    @staticmethod
+    def _http_error(code):
+        return llm.urllib.error.HTTPError("http://x", code, "err", {}, None)
+
+    @staticmethod
+    def _ok():
+        resp = mock.MagicMock()
+        resp.__enter__.return_value.read.return_value = json.dumps(_llm_reply('{"medicines": []}')).encode()
+        return resp
+
+    def img(self):
+        return Image.new("RGB", (50, 50), "white")
+
+    def test_busy_then_ok_is_retried(self):
+        with mock.patch("urllib.request.urlopen", side_effect=[self._http_error(503), self._http_error(503), self._ok()]) as u, \
+                mock.patch.object(llm.time, "sleep") as sleep:
+            self.assertEqual(llm.read_medicines(self.img()), [])
+        self.assertEqual(u.call_count, 3)
+        self.assertEqual([c.args[0] for c in sleep.call_args_list], [1.0, 2.0])
+
+    def test_gives_up_after_retries_with_a_friendly_message(self):
+        with mock.patch("urllib.request.urlopen", side_effect=self._http_error(503)) as u, mock.patch.object(llm.time, "sleep"):
+            with self.assertRaises(llm.LLMError) as cm:
+                llm.read_medicines(self.img())
+        self.assertEqual(u.call_count, 3)
+        self.assertEqual(cm.exception.status, 503)
+        self.assertIn("busy", str(cm.exception))
+
+    def test_quota_and_bad_key_are_not_retried(self):
+        for code in (429, 403):
+            with mock.patch("urllib.request.urlopen", side_effect=self._http_error(code)) as u, mock.patch.object(llm.time, "sleep"):
+                with self.assertRaises(llm.LLMError):
+                    llm.read_medicines(self.img())
+            self.assertEqual(u.call_count, 1)
+
+    @override_settings(LLM_FALLBACK_MODEL="backup-model")
+    def test_backup_model_is_used_when_still_busy(self):
+        seen = []
+
+        def fake(req, timeout):
+            seen.append(json.loads(req.data)["model"])
+            if len(seen) <= 3:
+                raise self._http_error(503)
+            return self._ok()
+
+        with mock.patch("urllib.request.urlopen", side_effect=fake), mock.patch.object(llm.time, "sleep"):
+            self.assertEqual(llm.read_medicines(self.img()), [])
+        self.assertEqual(seen[-1], "backup-model")
+        self.assertEqual(seen[:3], [settings.LLM_MODEL] * 3)

@@ -62,11 +62,12 @@ Backend test: `cd backend && DEBUG=1 python manage.py test`
 - ডিফল্ট প্রোভাইডার Google Gemini API (ফ্রি tier আছে)। যেকোনো OpenAI-compatible ভিশন API চলবে (Groq, OpenRouter ইত্যাদি)।
 - **চালু করতে:** Render → `medscan-api` → Environment → `LLM_API_KEY` যোগ করুন (key নিজে বানান: https://aistudio.google.com/apikey), তারপর Save। key কখনো কোডে/GitHub-এ/চ্যাটে দেবেন না। key না থাকলে AI অপশন নিজে থেকেই বন্ধ দেখায়, OCR আগের মতো চলে।
 - ফ্রি tier-এ ছবি প্রোভাইডারের কাছে যায় এবং তারা মডেল উন্নত করতে ব্যবহার করতে পারে। **আসল রোগীর প্রেসক্রিপশন দিয়ে টেস্ট করবেন না**; পেজেও এই সতর্কতা দেখানো হয়।
+- ফ্রি মডেল মাঝে মাঝে "ব্যস্ত" (503) বলে। সার্ভার তখন কয়েক সেকেন্ড পর নিজে ২ বার আবার চেষ্টা করে; তবু না হলে বন্ধুসুলভ বার্তা দেখায়।
 - ফ্রি কোটা শেষ হলে (429) পেজ বন্ধুসুলভ বার্তা দেখায়; "তুলনা" মোডে একটি ইঞ্জিন ব্যর্থ হলেও অন্যটির ফল দেখায়।
 
 ## Environment variables
 
-**medscan-api**: `DATABASE_URL`, `SECRET_KEY` (দুটো দরকারি), `ADMIN_USERNAME`, `ADMIN_PASSWORD`, `ADMIN_RESET_PASSWORD=1` (একবার চালিয়ে পাসওয়ার্ড জোর করে বদলাতে), `SEED_SAMPLE`, `MATCH_THRESHOLD` (ডিফল্ট 75; বাড়ালে কড়া মিল), `OCR_CONCURRENCY` (ডিফল্ট 1), `MAX_UPLOAD_MB` (10), `ALLOWED_HOSTS`, `CORS_ALLOWED_ORIGINS`। AI ইঞ্জিনের জন্য (ঐচ্ছিক): `LLM_API_KEY` (গোপন), `LLM_MODEL` (ডিফল্ট `gemini-3.6-flash`; বন্ধ/বদলে গেলে এখানে ঠিক করুন), `LLM_BASE_URL` (ডিফল্ট Gemini-র OpenAI-compatible endpoint), `LLM_TIMEOUT` (60 সেকেন্ড), `LLM_MAX_SIDE` (1600)।
+**medscan-api**: `DATABASE_URL`, `SECRET_KEY` (দুটো দরকারি), `ADMIN_USERNAME`, `ADMIN_PASSWORD`, `ADMIN_RESET_PASSWORD=1` (একবার চালিয়ে পাসওয়ার্ড জোর করে বদলাতে), `SEED_SAMPLE`, `MATCH_THRESHOLD` (ডিফল্ট 75; বাড়ালে কড়া মিল), `OCR_CONCURRENCY` (ডিফল্ট 1), `MAX_UPLOAD_MB` (10), `ALLOWED_HOSTS`, `CORS_ALLOWED_ORIGINS`। AI ইঞ্জিনের জন্য (ঐচ্ছিক): `LLM_API_KEY` (গোপন), `LLM_MODEL` (ডিফল্ট `gemini-3.6-flash`; বন্ধ/বদলে গেলে এখানে ঠিক করুন), `LLM_BASE_URL` (ডিফল্ট Gemini-র OpenAI-compatible endpoint), `LLM_RETRIES` (ডিফল্ট 2; Google "ব্যস্ত"/503 বললে সার্ভার নিজে আবার চেষ্টা করে), `LLM_FALLBACK_MODEL` (ঐচ্ছিক বিকল্প মডেল, মূল মডেল ব্যস্ত থাকলে সেটায় যায়), `LLM_TIMEOUT` (60 সেকেন্ড), `LLM_MAX_SIDE` (1600)।
 
 **medscan-web**: `BACKEND_URL`।
 

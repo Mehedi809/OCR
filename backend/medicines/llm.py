@@ -10,6 +10,7 @@ import io
 import json
 import re
 import socket
+import time
 import urllib.error
 import urllib.request
 from urllib.parse import urlparse
@@ -33,11 +34,13 @@ PROMPT = (
 
 
 class LLMError(Exception):
-    """The LLM engine failed. `status` is the HTTP status the API should answer with."""
+    """The LLM engine failed. `status` is the HTTP status the API should answer with.
+    `busy` marks a temporary overload on the provider's side (HTTP 500/502/503/504), worth retrying."""
 
-    def __init__(self, message: str, status: int = 502):
+    def __init__(self, message: str, status: int = 502, busy: bool = False):
         super().__init__(message)
         self.status = status
+        self.busy = busy
 
 
 def is_configured() -> bool:
@@ -116,6 +119,8 @@ def _post(payload: dict) -> dict:
             raise LLMError("The AI model name is not available. The site owner must check LLM_MODEL.", 502) from None
         if code == 400:
             raise LLMError("The AI service could not accept this image. Try a smaller or clearer photo.", 502) from None
+        if code in (500, 502, 503, 504):
+            raise LLMError("The free AI service is busy right now (high demand). Please try again in a few seconds.", 503, busy=True) from None
         raise LLMError(f"The AI service is having trouble (error {code}). Try again later.", 502) from None
     except (socket.timeout, TimeoutError):
         raise LLMError("The AI model took too long to answer. Try again.", 504) from None
@@ -125,22 +130,41 @@ def _post(payload: dict) -> dict:
         raise LLMError("The AI service sent an unreadable answer. Try again.", 502) from None
 
 
+def _post_with_retry(payload: dict) -> dict:
+    """Free tiers often answer 503 "overloaded" for a moment: wait a little and ask again."""
+    delay = 1.0
+    for attempt in range(settings.LLM_RETRIES + 1):
+        try:
+            return _post(payload)
+        except LLMError as e:
+            if not e.busy or attempt == settings.LLM_RETRIES:
+                raise
+            time.sleep(delay)
+            delay *= 2
+
+
+def _ask(model: str, content: list) -> dict:
+    return _post_with_retry({
+        "model": model, "temperature": 0, "max_tokens": 2048,
+        "messages": [{"role": "user", "content": content}],
+    })
+
+
 def read_medicines(img: Image.Image) -> list[dict]:
     """Return [{"name", "strength", "line"}, ...] as read by the vision model."""
     if not is_configured():
         raise LLMError("The AI engine is not set up on this server (LLM_API_KEY is missing).", 503)
-    data = _post({
-        "model": settings.LLM_MODEL,
-        "temperature": 0,
-        "max_tokens": 2048,
-        "messages": [{
-            "role": "user",
-            "content": [
-                {"type": "text", "text": PROMPT},
-                {"type": "image_url", "image_url": {"url": _data_url(img)}},
-            ],
-        }],
-    })
+    parts = [
+        {"type": "text", "text": PROMPT},
+        {"type": "image_url", "image_url": {"url": _data_url(img)}},
+    ]
+    try:
+        data = _ask(settings.LLM_MODEL, parts)
+    except LLMError as e:
+        # Still overloaded after the retries: try the backup model, if the owner configured one.
+        if not (e.busy and settings.LLM_FALLBACK_MODEL):
+            raise
+        data = _ask(settings.LLM_FALLBACK_MODEL, parts)
     try:
         content = data["choices"][0]["message"]["content"]
     except (KeyError, IndexError, TypeError):
