@@ -40,7 +40,7 @@ Backend (Python 3.12+ এবং Tesseract লাগবে: `sudo apt install tes
 cd backend
 python -m venv venv && source venv/bin/activate
 pip install -r requirements.txt
-export DEBUG=1 ADMIN_PASSWORD=change-me-123 SEED_SAMPLE=1
+export DEBUG=1 ADMIN_PASSWORD=admin-pass-123 SEED_SAMPLE=1
 python manage.py migrate && python manage.py ensure_admin && python manage.py seed_sample
 python manage.py runserver 8000
 ```
@@ -54,9 +54,19 @@ BACKEND_URL=http://127.0.0.1:8000 npm run dev
 
 Backend test: `cd backend && DEBUG=1 python manage.py test`
 
+## AI (LLM) ইঞ্জিন — OCR-এর পাশে দ্বিতীয় পদ্ধতি
+
+কাস্টমার পেজে তিনটি অপশন: **OCR** (Tesseract, সার্ভারেই), **AI (LLM)** (ভিশন মডেল ছবি পড়ে) আর **দুটোই — তুলনা** (একই ছবি দুই পদ্ধতিতে, পাশাপাশি, সময়সহ)।
+
+- AI শুধু ওষুধের **নাম পড়ে**। কোম্পানি/জেনেরিক নাম সবসময় আপনার ডাটাবেস থেকে আসে (একই matcher), তাই AI কোম্পানির নাম বানিয়ে বলতে পারে না।
+- ডিফল্ট প্রোভাইডার Google Gemini API (ফ্রি tier আছে)। যেকোনো OpenAI-compatible ভিশন API চলবে (Groq, OpenRouter ইত্যাদি)।
+- **চালু করতে:** Render → `medscan-api` → Environment → `LLM_API_KEY` যোগ করুন (key নিজে বানান: https://aistudio.google.com/apikey), তারপর Save। key কখনো কোডে/GitHub-এ/চ্যাটে দেবেন না। key না থাকলে AI অপশন নিজে থেকেই বন্ধ দেখায়, OCR আগের মতো চলে।
+- ফ্রি tier-এ ছবি প্রোভাইডারের কাছে যায় এবং তারা মডেল উন্নত করতে ব্যবহার করতে পারে। **আসল রোগীর প্রেসক্রিপশন দিয়ে টেস্ট করবেন না**; পেজেও এই সতর্কতা দেখানো হয়।
+- ফ্রি কোটা শেষ হলে (429) পেজ বন্ধুসুলভ বার্তা দেখায়; "তুলনা" মোডে একটি ইঞ্জিন ব্যর্থ হলেও অন্যটির ফল দেখায়।
+
 ## Environment variables
 
-**medscan-api**: `DATABASE_URL`, `SECRET_KEY` (দুটো দরকারি), `ADMIN_USERNAME`, `ADMIN_PASSWORD`, `ADMIN_RESET_PASSWORD=1` (একবার চালিয়ে পাসওয়ার্ড জোর করে বদলাতে), `SEED_SAMPLE`, `MATCH_THRESHOLD` (ডিফল্ট 75; বাড়ালে কড়া মিল), `OCR_CONCURRENCY` (ডিফল্ট 1), `MAX_UPLOAD_MB` (10), `ALLOWED_HOSTS`, `CORS_ALLOWED_ORIGINS`।
+**medscan-api**: `DATABASE_URL`, `SECRET_KEY` (দুটো দরকারি), `ADMIN_USERNAME`, `ADMIN_PASSWORD`, `ADMIN_RESET_PASSWORD=1` (একবার চালিয়ে পাসওয়ার্ড জোর করে বদলাতে), `SEED_SAMPLE`, `MATCH_THRESHOLD` (ডিফল্ট 75; বাড়ালে কড়া মিল), `OCR_CONCURRENCY` (ডিফল্ট 1), `MAX_UPLOAD_MB` (10), `ALLOWED_HOSTS`, `CORS_ALLOWED_ORIGINS`। AI ইঞ্জিনের জন্য (ঐচ্ছিক): `LLM_API_KEY` (গোপন), `LLM_MODEL` (ডিফল্ট `gemini-3.6-flash`; বন্ধ/বদলে গেলে এখানে ঠিক করুন), `LLM_BASE_URL` (ডিফল্ট Gemini-র OpenAI-compatible endpoint), `LLM_TIMEOUT` (60 সেকেন্ড), `LLM_MAX_SIDE` (1600)।
 
 **medscan-web**: `BACKEND_URL`।
 

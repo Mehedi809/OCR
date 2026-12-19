@@ -28,6 +28,9 @@ services:
         generateValue: true
       - key: SEED_SAMPLE           # 1 = add 10 UNVERIFIED sample medicines when the table is empty. Set 0 for real use.
         value: "1"
+      # Optional AI (LLM) engine: add LLM_API_KEY yourself in this service's Environment tab
+      # (not here, so the key never goes into git). Without it the AI option is simply switched off.
+      # Optional: LLM_MODEL, LLM_BASE_URL (defaults: Google Gemini's OpenAI-compatible endpoint).
 
   # ---------- Next.js website (customer page + /admin) ----------
   - type: web

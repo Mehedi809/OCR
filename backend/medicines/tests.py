@@ -1,13 +1,16 @@
 import io
 import shutil
 import unittest
+from unittest import mock
 
 from django.contrib.auth import get_user_model
 from django.core.files.uploadedfile import SimpleUploadedFile
+from django.test import override_settings
 from openpyxl import Workbook
 from PIL import Image, ImageDraw, ImageFont
 from rest_framework.test import APIClient, APITestCase
 
+from . import llm
 from .matching import Catalog, match_lines, tokens_of
 from .models import Medicine
 
@@ -197,3 +200,86 @@ class ApiTests(APITestCase):
         self.assertEqual(r.status_code, 200, r.content)
         found = sorted(m["medicine"]["brand"] for m in r.data["matches"])
         self.assertEqual(found, sorted(names))
+
+
+def _llm_reply(text: str) -> dict:
+    return {"choices": [{"message": {"content": text}}]}
+
+
+@override_settings(LLM_API_KEY="test-key")
+class LLMEngineTests(APITestCase):
+    """The AI engine, with the provider's HTTP call mocked out (no network, no real key)."""
+
+    def setUp(self):
+        Medicine.objects.create(brand="Napa", generic="Paracetamol", company="Beximco", strength="500 mg")
+        Medicine.objects.create(brand="Seclo", generic="Omeprazole", company="Square", strength="20 mg")
+        self.client = APIClient()
+
+    def scan(self, engine=None):
+        data = {"image": prescription_png(["x"])}
+        if engine:
+            data["engine"] = engine
+        return self.client.post("/api/scan", data, format="multipart")
+
+    def test_parse_handles_fences_and_prose(self):
+        out = llm._parse('Sure!\n```json\n{"medicines": [{"name": "Napa", "strength": "500 mg", "line": "Tab Napa"}, {"name": ""}]}\n```')
+        self.assertEqual(out, [{"name": "Napa", "strength": "500 mg", "line": "Tab Napa"}])
+        self.assertEqual(llm._parse('["Napa", "Seclo"]')[1]["name"], "Seclo")
+        with self.assertRaises(llm.LLMError):
+            llm._parse("I cannot read this image")
+
+    def test_engines_endpoint_reports_availability(self):
+        r = self.client.get("/api/engines")
+        self.assertTrue(r.data["llm"]["enabled"])
+        self.assertNotIn("test-key", r.content.decode())  # the key is never exposed
+        with override_settings(LLM_API_KEY=""):
+            self.assertFalse(self.client.get("/api/engines").data["llm"]["enabled"])
+
+    def test_llm_engine_off_without_key(self):
+        with override_settings(LLM_API_KEY=""):
+            self.assertEqual(self.scan("llm").status_code, 503)
+            self.assertEqual(self.scan("both").status_code, 503)
+
+    def test_unknown_engine_rejected(self):
+        self.assertEqual(self.scan("magic").status_code, 400)
+
+    def test_llm_names_are_matched_and_company_comes_from_database(self):
+        reply = '{"medicines": [{"name": "Napa", "strength": "500 mg", "line": "Tab. Napa 500 mg (made by SomeoneElse)"}, {"name": "Zzyzx", "strength": "", "line": "Zzyzx"}]}'
+        with mock.patch.object(llm, "_post", return_value=_llm_reply(reply)):
+            r = self.scan("llm")
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertEqual(r.data["engine"], "llm")
+        self.assertEqual(r.data["matches"][0]["medicine"]["company"], "Beximco")
+        self.assertEqual(len(r.data["matches"]), 1)
+        self.assertEqual(r.data["unmatched"], ["Zzyzx"])
+        self.assertIn("made by SomeoneElse", r.data["matches"][0]["line"])  # read by the AI, not in our database
+
+    def test_default_engine_is_still_ocr(self):
+        with mock.patch("medicines.views.read_lines", return_value=["Tab. Seclo 20 mg"]):
+            r = self.scan()
+        self.assertEqual(r.data["engine"], "ocr")
+        self.assertEqual(r.data["matches"][0]["medicine"]["brand"], "Seclo")
+
+    def test_both_returns_two_results(self):
+        reply = '{"medicines": [{"name": "Napa", "strength": "500 mg", "line": "Napa 500"}]}'
+        with mock.patch.object(llm, "_post", return_value=_llm_reply(reply)), \
+                mock.patch("medicines.views.read_lines", return_value=["Tab. Seclo 20 mg"]):
+            r = self.scan("both")
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertEqual(r.data["ocr"]["matches"][0]["medicine"]["brand"], "Seclo")
+        self.assertEqual(r.data["llm"]["matches"][0]["medicine"]["brand"], "Napa")
+
+    def test_both_keeps_ocr_result_when_llm_fails(self):
+        err = llm.LLMError("The free AI quota is used up for now. Wait a minute and try again.", 429)
+        with mock.patch.object(llm, "_post", side_effect=err), \
+                mock.patch("medicines.views.read_lines", return_value=["Tab. Seclo 20 mg"]):
+            r = self.scan("both")
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertEqual(len(r.data["ocr"]["matches"]), 1)
+        self.assertIn("quota", r.data["llm"]["error"])
+
+    def test_llm_only_failure_is_reported_with_its_status(self):
+        with mock.patch.object(llm, "_post", side_effect=llm.LLMError("busy", 429)):
+            self.assertEqual(self.scan("llm").status_code, 429)
+        with mock.patch.object(llm, "_post", return_value=_llm_reply("no json here")):
+            self.assertEqual(self.scan("llm").status_code, 502)

@@ -19,12 +19,26 @@ export type Match = {
   brands?: MedicineRef[]; // brands that contain that generic
 };
 export type ScanResult = {
+  engine: "ocr" | "llm";
   matches: Match[];
   unmatched: string[];
   raw_lines: string[];
   database_size: number;
   duration_ms: number;
+  model?: string; // set for the AI engine
 };
+/** One engine's outcome inside a "both" scan: a result, or why that engine failed. */
+export type EngineOutcome = ScanResult | { engine: "ocr" | "llm"; error: string };
+export type BothResult = {
+  engine: "both";
+  ocr: EngineOutcome;
+  llm: EngineOutcome;
+  database_size: number;
+  duration_ms: number;
+};
+export type ScanResponse = ScanResult | BothResult;
+export type Engine = "ocr" | "llm" | "both";
+export type EnginesInfo = { ocr: { enabled: boolean }; llm: { enabled: boolean; model: string; host: string } };
 export type Page<T> = { count: number; next: string | null; previous: string | null; results: T[] };
 export type ImportResult = { created: number; updated: number; unchanged: number; skipped: number; errors: string[] };
 export type Stats = { medicines: number; scans_total: number; scans_7d: number };

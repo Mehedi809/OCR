@@ -90,7 +90,14 @@ REST_FRAMEWORK = {
 MATCH_THRESHOLD = int(os.environ.get("MATCH_THRESHOLD", "75"))  # 0-100, higher = stricter
 MAX_UPLOAD_MB = int(os.environ.get("MAX_UPLOAD_MB", "10"))
 OCR_CONCURRENCY = int(os.environ.get("OCR_CONCURRENCY", "1"))  # simultaneous Tesseract runs (memory!)
-DATA_UPLOAD_MAX_MEMORY_SIZE = (MAX_UPLOAD_MB + 2) * 1024 * 1024
+# Optional "AI" engine: a vision LLM behind an OpenAI-compatible API (default: Google Gemini's free tier).
+# Leave LLM_API_KEY empty to switch it off. The key is a secret: set it only in Render's Environment tab.
+LLM_API_KEY = os.environ.get("LLM_API_KEY", "").strip()
+LLM_BASE_URL = os.environ.get("LLM_BASE_URL", "https://generativelanguage.googleapis.com/v1beta/openai").strip()
+LLM_MODEL = os.environ.get("LLM_MODEL", "gemini-3.6-flash").strip()
+LLM_TIMEOUT = int(os.environ.get("LLM_TIMEOUT", "60"))  # seconds
+LLM_MAX_SIDE = int(os.environ.get("LLM_MAX_SIDE", "1600"))  # longest image side sent to the LLM
+DATA_UPLOAD_MAX_MEMORY_SIZE =(MAX_UPLOAD_MB + 2) * 1024 * 1024
 
 LOGGING = {
     "version": 1,
